@@ -3,6 +3,8 @@
 Live display, plot and CSV logging for **PCsensor TEMPer-compatible** USB thermometers and hygrometers, on
 Windows, macOS and Linux. Pure Python standard library (Tk GUI); no drivers or packages to install.
 
+**Latest release: [0.2.3](https://github.com/ohlincha/usb-thermo-logger/releases/latest)** (25 November 2026): installers for Windows, macOS and Linux.
+
 *TEMPer is a trademark of PCsensor. This project is independent and not affiliated with or endorsed by
 PCsensor; the name is used only to describe compatible hardware.*
 
