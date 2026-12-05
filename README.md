@@ -77,3 +77,5 @@ and the PDF, and commit both.
 ## License
 
 MIT
+
+Not affiliated with or endorsed by any instrument manufacturer; product names are used only to state compatibility.
