@@ -350,6 +350,26 @@ def save_png(path, t, ch1, ch2, title, s):
 
 # ---------------------------------------------------------------- CLI
 
+PROBE_FILE = os.path.join(CONFIG_DIR, "dso2250_probes.json")
+
+
+def settle_probes(a):
+    """Probe factors given on the command line are remembered; otherwise the remembered ones (x10) apply."""
+    try:
+        with open(PROBE_FILE) as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = {}
+    given = {k: v for k, v in (("ch1", a.probe), ("ch2", a.probe2)) if v}
+    if given:
+        saved.update(given)
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(PROBE_FILE, "w") as f:
+            json.dump(saved, f)
+    a.probe = a.probe or saved.get("ch1", 10.0)
+    a.probe2 = a.probe2 or saved.get("ch2", a.probe)
+
+
 def probe2(a):
     return a.probe2 if getattr(a, "probe2", None) else a.probe
 
@@ -447,8 +467,8 @@ def main(argv=None):
         c.add_argument("--rate", help="sample rate instead of --timebase, e.g. 10M")
         c.add_argument("-v", "--vdiv", type=float, default=5.0, help="V/div at the input (5)")
         c.add_argument("--vdiv2", type=float, help="CH2 V/div if different")
-        c.add_argument("--probe", type=float, default=10.0, help="probe factor: the supplied probes are fixed x10 (1 for a bare cable)")
-        c.add_argument("--probe2", type=float, help="CH2 probe factor if different from --probe")
+        c.add_argument("--probe", type=float, help="CH1 probe factor, remembered (default x10)")
+        c.add_argument("--probe2", type=float, help="CH2 probe factor, remembered (default: as CH1)")
         c.add_argument("--coupling", choices=("dc", "ac"), default="dc")
         c.add_argument("--trigger", choices=("ch1", "ch2", "ext"), default="ch1")
         c.add_argument("--slope", choices=("rising", "falling"), default="rising",
@@ -470,6 +490,7 @@ def main(argv=None):
         elif a.command == "firmware":
             print(upload_firmware(a.hex, hantek=a.hantek))
         else:
+            settle_probes(a)
             run_capture(a, zero_only=a.command == "zero")
     except OSError as err:
         sys.exit(f"USB: {err}")
