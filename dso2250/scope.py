@@ -417,7 +417,7 @@ def main(argv=None):
         c.add_argument("--rate", help="sample rate instead of --timebase, e.g. 10M")
         c.add_argument("-v", "--vdiv", type=float, default=5.0, help="V/div at the input (5)")
         c.add_argument("--vdiv2", type=float, help="CH2 V/div if different")
-        c.add_argument("--probe", type=float, default=1.0, help="probe factor, 10 for x10")
+        c.add_argument("--probe", type=float, default=10.0, help="probe factor: the supplied probes are fixed x10 (1 for a bare cable)")
         c.add_argument("--coupling", choices=("dc", "ac"), default="dc")
         c.add_argument("--trigger", choices=("ch1", "ch2", "ext"), default="ch1")
         c.add_argument("--slope", choices=("rising", "falling"), default="rising",
