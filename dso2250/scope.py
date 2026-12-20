@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Hantek DSO-2250 USB oscilloscope: firmware upload and single captures.
 
-  python3 -m dso2250 extract DRIVER.sys        # once: firmware from your driver copy
-  python3 -m dso2250 capture -t 10us -v 5      # one capture -> CSV + PNG
+  python3 -m dso2250 capture -t 10us -v 5      # loads our open firmware, one capture -> CSV + PNG
   python3 -m dso2250 zero -v 5                 # inputs grounded: store 0 V levels
   python3 -m dso2250 capture --simulate        # offline, no scope needed
+  python3 -m dso2250 extract DRIVER.sys        # optional: Hantek's firmware, used with --hantek
 
 Protocol facts (command bytes and order) come from public reverse-engineering
 notes of the DSO-2250 (OpenHantek's protocol documentation and the
@@ -37,12 +37,18 @@ REQ_FW, REQ_VALUE, REQ_SPEED, REQ_BEGIN, REQ_OFFSET, REQ_RELAYS = \
 
 # ---------------------------------------------------------------- firmware
 
-def firmware_candidates():
-    here = os.path.dirname(os.path.abspath(__file__))
-    return [p for p in (os.environ.get("DSO2250_FIRMWARE"),
-                        os.path.join(CONFIG_DIR, "dso2250_firmware.hex"),
-                        os.path.join(here, "..", "private", "hantek", "fw",
-                                     "dso2250_firmware.hex")) if p]
+HERE = os.path.dirname(os.path.abspath(__file__))
+OPEN_FIRMWARE = os.path.join(HERE, "firmware", "dso2250_fw.hex")
+OPEN_MANUFACTURER = "ohlincha/usb-thermo-logger"     # string 1 of our firmware
+
+
+def firmware_candidates(hantek=False):
+    """Firmware files to try, in order. Default: our open firmware (built from
+    dso2250/firmware/); hantek=True: the firmware extracted from Hantek's driver."""
+    if not hantek:
+        return [p for p in (os.environ.get("DSO2250_FIRMWARE"), OPEN_FIRMWARE) if p]
+    return [os.path.join(CONFIG_DIR, "dso2250_firmware.hex"),
+            os.path.join(HERE, "..", "private", "hantek", "fw", "dso2250_firmware.hex")]
 
 
 def read_ihex(path):
@@ -64,17 +70,34 @@ def read_ihex(path):
     return blocks
 
 
-def upload_firmware(hex_path=None, wait=8.0):
-    """Load the firmware into a cold scope (04b4:2250) and wait for 04b5:2250."""
+def running_firmware():
+    """Which firmware a warm scope (04b5:2250) runs: 'open', 'Hantek' or None if none."""
+    from . import libusb
+    if not libusb.find(*WARM):
+        return None
+    with libusb.Device(*WARM) as dev:
+        return "open" if dev.string(1).strip() == OPEN_MANUFACTURER else "Hantek"
+
+
+def upload_firmware(hex_path=None, wait=8.0, hantek=False):
+    """Load the firmware into a cold scope (04b4:2250) and wait for 04b5:2250.
+
+    The firmware sits in the FX2's RAM only: unplugging the scope returns it to the
+    cold boot loader, so a replug is how to switch between firmwares."""
     from . import libusb
     if libusb.find(*WARM):
-        return "firmware already running"
+        running = running_firmware()
+        wanted = None if hex_path else ("Hantek" if hantek else "open")
+        note = f"; replug the scope to load the {wanted} firmware" \
+            if wanted and running != wanted else ""
+        return f"{running} firmware already running{note}"
     if not libusb.find(*COLD):
         raise SystemExit("no DSO-2250 found (looked for 04b4:2250 and 04b5:2250)")
-    path = hex_path or next((p for p in firmware_candidates() if os.path.exists(p)), None)
+    path = hex_path or next((p for p in firmware_candidates(hantek) if os.path.exists(p)), None)
     if not path:
-        raise SystemExit("firmware not found; run: python3 -m dso2250 extract "
-                         "/path/to/Dso2250x861.sys")
+        raise SystemExit("Hantek firmware not found; run: python3 -m dso2250 extract "
+                         "/path/to/Dso2250x861.sys" if hantek else
+                         f"open firmware not found: {OPEN_FIRMWARE} (cd dso2250/firmware && make)")
     blocks = read_ihex(path)
     with libusb.Device(*COLD) as dev:
         dev.ctrl_out(REQ_FW, b"\x01", value=0xE600)          # CPUCS: hold 8051 in reset
@@ -123,9 +146,9 @@ def downsampler_for(sample_rate):
 # ---------------------------------------------------------------- the scope
 
 class DSO2250:
-    def __init__(self):
+    def __init__(self, hantek=False):
         from . import libusb
-        upload_firmware()
+        upload_firmware(hantek=hantek)
         self.dev = libusb.Device(*WARM, interface=0, alt=0)
 
     def close(self):
@@ -327,13 +350,18 @@ def save_png(path, t, ch1, ch2, title, s):
 
 # ---------------------------------------------------------------- CLI
 
+def probe2(a):
+    return a.probe2 if getattr(a, "probe2", None) else a.probe
+
+
 def settings_from(a):
     tdiv = parse_si(a.timebase, "s")
     rate = a.rate and parse_si(a.rate, "s/s") or RECORD / (10 * tdiv)
     n, actual = downsampler_for(rate)
     v2 = a.vdiv2 if a.vdiv2 is not None else a.vdiv
+    p2 = probe2(a)
     return {"vdiv1": a.vdiv, "vdiv2": v2, "dc1": a.coupling == "dc", "dc2": a.coupling == "dc",
-            "source": a.trigger, "slope": a.slope, "level": a.level / a.probe,
+            "source": a.trigger, "slope": a.slope, "level": a.level / (p2 if a.trigger == "ch2" else a.probe),
             "pretrigger": a.pretrigger, "downsampler": n, "rate": actual}
 
 
@@ -344,7 +372,7 @@ def run_capture(a, zero_only=False):
     if a.simulate:
         raw = simulate(s, rate)
     else:
-        scope = DSO2250()
+        scope = DSO2250(hantek=a.hantek)
         try:
             scope.configure(s)
             raw, tp, forced = scope.acquire(a.timeout, auto=not a.normal or zero_only)
@@ -370,7 +398,7 @@ def run_capture(a, zero_only=False):
     z1 = 128.0 if z1 is None else z1
     z2 = 128.0 if z2 is None else z2
     k1 = s["vdiv1"] * a.probe / COUNTS_PER_DIV
-    k2 = s["vdiv2"] * a.probe / COUNTS_PER_DIV
+    k2 = s["vdiv2"] * probe2(a) / COUNTS_PER_DIV
     ch1 = [(c - z1) * k1 for c in raw1]
     ch2 = [(c - z2) * k2 for c in raw2]
     t0 = -s["pretrigger"] * RECORD / rate
@@ -381,7 +409,7 @@ def run_capture(a, zero_only=False):
         "instrument": "Hantek DSO-2250" + (" (simulated)" if a.simulate else ""),
         "time": datetime.datetime.now().isoformat(timespec="seconds"),
         "sample rate S/s": f"{rate:g} (downsampler {s['downsampler']}; base rate assumed {BASE_RATE:g})",
-        "V/div": f"CH1 {s['vdiv1']:g}, CH2 {s['vdiv2']:g} (x{a.probe:g} probe)",
+        "V/div": f"CH1 {s['vdiv1']:g} (x{a.probe:g} probe), CH2 {s['vdiv2']:g} (x{probe2(a):g} probe)",
         "coupling": a.coupling.upper(),
         "trigger": f"{s['source'].upper()} {s['slope']} {a.level:g} V, pretrigger {s['pretrigger']:g}"
                    + (" - FORCED (no trigger seen)" if forced else ""),
@@ -409,7 +437,9 @@ def main(argv=None):
     e.add_argument("driver")
     e.add_argument("--out")
     f = sub.add_parser("firmware", help="upload the firmware (capture does this itself)")
-    f.add_argument("--hex")
+    f.add_argument("--hex", help="Intel HEX file to load instead")
+    f.add_argument("--hantek", action="store_true",
+                   help="load Hantek's firmware (from extract) instead of the open one")
     for name, helptext in (("capture", "one capture of both channels -> CSV + PNG"),
                            ("zero", "inputs grounded: store each channel's 0 V level")):
         c = sub.add_parser(name, help=helptext)
@@ -418,6 +448,7 @@ def main(argv=None):
         c.add_argument("-v", "--vdiv", type=float, default=5.0, help="V/div at the input (5)")
         c.add_argument("--vdiv2", type=float, help="CH2 V/div if different")
         c.add_argument("--probe", type=float, default=10.0, help="probe factor: the supplied probes are fixed x10 (1 for a bare cable)")
+        c.add_argument("--probe2", type=float, help="CH2 probe factor if different from --probe")
         c.add_argument("--coupling", choices=("dc", "ac"), default="dc")
         c.add_argument("--trigger", choices=("ch1", "ch2", "ext"), default="ch1")
         c.add_argument("--slope", choices=("rising", "falling"), default="rising",
@@ -429,13 +460,15 @@ def main(argv=None):
         c.add_argument("--no-rotate", action="store_true", help="don't align to trigger point")
         c.add_argument("--simulate", action="store_true", help="offline: simulated signal")
         c.add_argument("-o", "--out", help="output name without extension")
+        c.add_argument("--hantek", action="store_true",
+                       help="if the scope needs firmware, load Hantek's instead of the open one")
     a = ap.parse_args(argv)
     try:
         if a.command == "extract":
             from . import extract_firmware
             extract_firmware.main([a.driver] + (["--out", a.out] if a.out else []))
         elif a.command == "firmware":
-            print(upload_firmware(a.hex))
+            print(upload_firmware(a.hex, hantek=a.hantek))
         else:
             run_capture(a, zero_only=a.command == "zero")
     except OSError as err:

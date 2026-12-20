@@ -350,6 +350,12 @@ Hardware checks done on 2026-12-20 (vendor firmware, read-only): 0xB2 returns 0x
 speed; 0xA2 reads the C0 record at 0x00 and 72 calibration bytes at 0x08; CAL is 1000 Hz on
 both channels.
 
+Found on 2026-12-20 (phase 2): loading a new image with 0xA0 (CPUCS hold, write, release) while the
+vendor firmware was running left the scope unresponsive (no descriptors) until a replug. Load only into a
+cold device (04b4:2250). With both probes on CAL, CH2 read 10x larger than CH1 on every range while each
+relay and gain code switched CH2 exactly as CH1: most likely the CH2 probe is at x1 (to check), not a relay or gain
+mapping fault.
+
 ## 9. Notes for the implementation (phase 2)
 
 - sdcc + fx2lib cover everything: `fx2regs.h`, autovector setup, `SYNCDELAY`, `delay()`,

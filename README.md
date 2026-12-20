@@ -90,22 +90,32 @@ ADC counts per channel, settings in `#` header lines) and a PNG plot. It needs P
 on every Linux desktop) and, for the PNG, matplotlib. Tested on a real DSO-2250 with its 1 kHz calibration
 signal (20 December 2026): both channels, 50 mV–2 V/div, 100 µs–1 ms/div, rising and falling CH1 triggers and
 the pretrigger position. The command bytes follow the reverse-engineered protocol (OpenHantek's notes, the
-malikalhack/Oscilloscope project) checked against Hantek's SDK library. Not yet checked: the maximum-rate
-settings (below 10 µs/div), CH2/EXT triggers, the absolute sample-rate accuracy, the 0 V level without `zero`.
+malikalhack/Oscilloscope project) checked against Hantek's SDK library. CH2 triggers checked too. Not yet checked: the maximum-rate
+settings (below 10 µs/div), EXT trigger, the absolute sample-rate accuracy, the 0 V level without `zero`.
 
-The scope needs Hantek's firmware at every plug-in. It is not ours to distribute: extract it once from your own
-copy of the Windows driver (`Dso2250x861.sys`, `DSO2250AMD641.sys` or `DSO2250IA641.sys`, in Hantek's
-`DSO2250_Software.zip`), which writes `~/.config/usb-thermo-logger/dso2250_firmware.hex`:
+The scope's USB chip (a Cypress FX2) needs firmware at every plug-in. We wrote our own, open firmware for it
+(`dso2250/firmware/`, C for sdcc, MIT licence), written from a functional specification
+(`dso2250/FIRMWARE-SPEC.md`) without vendor code; `capture` loads it by default. Its built image
+`dso2250/firmware/dso2250_fw.hex` is in the repository; to rebuild it: `sudo apt install sdcc`, then `make` in
+`dso2250/firmware/`. The firmware lives in the scope's RAM only, so unplugging the scope always returns it to
+its factory state; the calibration EEPROM is only read, never written. Not yet tested on the scope itself (the tests above
+used Hantek's firmware).
+
+Hantek's own firmware still works as a fallback (`--hantek`). It is not ours to distribute: extract it once
+from your own copy of the Windows driver (`Dso2250x861.sys`, `DSO2250AMD641.sys` or `DSO2250IA641.sys`, in
+Hantek's `DSO2250_Software.zip`), which writes `~/.config/usb-thermo-logger/dso2250_firmware.hex`. To switch
+firmware, replug the scope first.
 
 ```
-python3 -m dso2250 extract /path/to/Driver/Dso2250x861.sys
 sudo cp 70-usb-thermo-logger.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules   # then replug
 python3 -m dso2250 capture -t 20us -v 5                 # loads the firmware, captures, writes dso2250-<time>.csv/.png
 python3 -m dso2250 zero -v 5                            # probes grounded: stores the 0 V level for this range
 python3 -m dso2250 capture --simulate -t 200us          # offline: simulated RS-232 byte
+python3 -m dso2250 firmware                             # load the firmware only, or say which one is running
+python3 -m dso2250 extract /path/to/Driver/Dso2250x861.sys   # optional: Hantek's firmware, then use --hantek
 ```
 
-Run from this folder. Options: `--vdiv2`, `--probe 10`, `--coupling ac`, `--trigger ch1|ch2|ext`,
+Run from this folder. Options: `--vdiv2`, `--probe 10` (default; the supplied probes are x10), `--probe2` (CH2 if different), `--coupling ac`, `--trigger ch1|ch2|ext`,
 `--slope rising|falling`, `--level` (V), `--pretrigger` (fraction), `--rate 10M` instead of `-t`,
 `--normal` (fail instead of forcing a capture when nothing triggers). A record is 10240 samples per channel;
 the maximum rate is taken as 100 MS/s per channel with both channels on.

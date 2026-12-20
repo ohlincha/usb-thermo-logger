@@ -31,6 +31,31 @@ class TestFirmware(unittest.TestCase):
         self.assertEqual(fw[3], (48, bytes([3] * 16)))
 
 
+class TestOpenFirmware(unittest.TestCase):
+    def test_default_is_open_firmware(self):
+        old = os.environ.pop("DSO2250_FIRMWARE", None)
+        try:
+            self.assertEqual(scope.firmware_candidates(), [scope.OPEN_FIRMWARE])
+            self.assertTrue(all("dso2250_firmware.hex" in p
+                                for p in scope.firmware_candidates(hantek=True)))
+        finally:
+            if old is not None:
+                os.environ["DSO2250_FIRMWARE"] = old
+
+    def test_bundled_image(self):
+        mem = {}
+        for addr, data in scope.read_ihex(scope.OPEN_FIRMWARE):
+            for i, b in enumerate(data):
+                mem[addr + i] = b
+        self.assertLess(max(mem), 0x4000)            # internal RAM of the CY7C68013A
+        self.assertEqual(mem[0], 0x02)               # LJMP to the C start-up code
+        dev = bytes(mem[0x3E00 + i] for i in range(18))
+        self.assertEqual(dev[:2], bytes([18, 1]))
+        self.assertEqual(dev[8:12], bytes([0xB5, 0x04, 0x50, 0x22]))   # 04b5:2250
+        text = bytes(mem[a] for a in sorted(mem) if a >= 0x3E00)
+        self.assertIn(scope.OPEN_MANUFACTURER.encode("utf-16-le"), text)
+
+
 class TestProtocol(unittest.TestCase):
     def test_trigger_index(self):
         self.assertEqual(scope.trigger_index(0), 0)
@@ -63,6 +88,16 @@ class TestProtocol(unittest.TestCase):
                 rows = [line for line in f if not line.startswith("#")]
         self.assertEqual(rows[0].strip(), "time_s,ch1_V,ch2_V,ch1_raw,ch2_raw")
         self.assertEqual(len(rows), 1 + scope.RECORD)
+
+    def test_probe2(self):
+        ap = ["capture", "--simulate", "-t", "100us", "--probe", "10", "--probe2", "1",
+              "--trigger", "ch2", "--level", "1"]
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "sim")
+            scope.main(ap + ["-o", out])
+            with open(out + ".csv") as f:
+                head = "".join(line for line in f if line.startswith("#"))
+        self.assertIn("CH1 5 (x10 probe), CH2 5 (x1 probe)", head)
 
 
 if __name__ == "__main__":

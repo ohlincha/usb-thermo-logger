@@ -8,3 +8,12 @@ Oscilloscope-development.zip
 openhantek/
 openhantek-*.tar.bz2
 private/
+dso2250/firmware/*.ihx
+dso2250/firmware/*.lk
+dso2250/firmware/*.lst
+dso2250/firmware/*.map
+dso2250/firmware/*.mem
+dso2250/firmware/*.rel
+dso2250/firmware/*.rst
+dso2250/firmware/*.sym
+dso2250/firmware/*.asm

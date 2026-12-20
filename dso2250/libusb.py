@@ -63,6 +63,8 @@ _lib.libusb_set_auto_detach_kernel_driver.argtypes = [_p, ctypes.c_int]
 _lib.libusb_control_transfer.argtypes = [_p, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16,
                                          ctypes.c_uint16, ctypes.c_char_p, ctypes.c_uint16,
                                          ctypes.c_uint]
+_lib.libusb_get_string_descriptor_ascii.argtypes = [_p, ctypes.c_uint8, ctypes.c_char_p,
+                                                     ctypes.c_int]
 _lib.libusb_bulk_transfer.argtypes = [_p, ctypes.c_uint8, ctypes.c_char_p, ctypes.c_int,
                                       ctypes.POINTER(ctypes.c_int), ctypes.c_uint]
 
@@ -146,6 +148,12 @@ class Device:
         if rc < 0:
             raise USBError(rc, f"control IN 0x{request:02x}")
         return buf.raw[:rc]
+
+    def string(self, index):
+        """String descriptor `index` as text ('' if it cannot be read)."""
+        buf = ctypes.create_string_buffer(256)
+        rc = _lib.libusb_get_string_descriptor_ascii(self.h, index, buf, 256)
+        return buf.raw[:rc].decode("ascii", "replace") if rc > 0 else ""
 
     def bulk_out(self, ep, data, timeout=500):
         done = ctypes.c_int()
