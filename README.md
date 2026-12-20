@@ -87,10 +87,11 @@ big-endian values from byte 2:
 
 `dso2250/` captures both channels of a Hantek DSO-2250 USB oscilloscope and saves a CSV (time, volts and raw
 ADC counts per channel, settings in `#` header lines) and a PNG plot. It needs Python 3, libusb-1.0 (present
-on every Linux desktop) and, for the PNG, matplotlib. **Not tested on hardware yet**; the command bytes follow
-the reverse-engineered protocol (vendor traces recorded by the malikalhack/Oscilloscope project and
-OpenHantek's protocol notes). Settings whose effect is not confirmed are marked UNVERIFIED in `scope.py`
-(sample rates below the maximum, calibration slots other than 5 V/div, the trigger-point alignment).
+on every Linux desktop) and, for the PNG, matplotlib. Tested on a real DSO-2250 with its 1 kHz calibration
+signal (20 December 2026): both channels, 50 mV–2 V/div, 100 µs–1 ms/div, rising and falling CH1 triggers and
+the pretrigger position. The command bytes follow the reverse-engineered protocol (OpenHantek's notes, the
+malikalhack/Oscilloscope project) checked against Hantek's SDK library. Not yet checked: the maximum-rate
+settings (below 10 µs/div), CH2/EXT triggers, the absolute sample-rate accuracy, the 0 V level without `zero`.
 
 The scope needs Hantek's firmware at every plug-in. It is not ours to distribute: extract it once from your own
 copy of the Windows driver (`Dso2250x861.sys`, `DSO2250AMD641.sys` or `DSO2250IA641.sys`, in Hantek's

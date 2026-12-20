@@ -9,7 +9,8 @@
 Protocol facts (command bytes and order) come from public reverse-engineering
 notes of the DSO-2250 (OpenHantek's protocol documentation and the
 malikalhack/Oscilloscope project history); this implementation is our own.
-Settings marked UNVERIFIED in the comments have not been checked on hardware.
+Gain codes, relays, sample-rate bits, channel select and offset layout were
+checked against Hantek's SDK library; captures tested on hardware 2026-12-20.
 """
 import argparse
 import datetime
@@ -26,7 +27,7 @@ RECORD = 10240               # samples per channel (record length id 1)
 CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "usb-thermo-logger")
 ZERO_FILE = os.path.join(CONFIG_DIR, "dso2250_zero.json")
 COUNTS_PER_DIV = 255 / 8     # 8 vertical divisions over the 8-bit ADC
-BASE_RATE = 100e6            # S/s per channel, both channels on (UNVERIFIED)
+BASE_RATE = 100e6            # S/s per channel, both channels on (vendor timebase table)
 VDIVS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5)
 
 # Vendor control requests
@@ -100,16 +101,18 @@ def parse_si(text, unit):
 
 
 def gain_settings(vdiv):
-    """V/div -> (gain code, below1V relay, below100mV relay, calibration index)."""
+    """V/div -> (gain code, relay A on, relay B on, range index 0..8).
+
+    From the vendor DLL (dsoSetVoltageAndCouplingFirst/Second): range index
+    0..8 = 10 mV .. 5 V/div; gain code = (0, 2, 3)[index % 3]; relay byte 1
+    is active (0xFB) below 1 V/div, relay byte 2 (0xF7) below 100 mV/div.
+    The calibration table has one slot per range index.
+    """
     v = min(VDIVS, key=lambda x: abs(math.log(x / vdiv)))
     if abs(math.log(v / vdiv)) > 0.01:
         raise SystemExit(f"{vdiv} V/div not available; use one of {VDIVS}")
-    mant = round(v / 10 ** math.floor(math.log10(v) + 1e-9))
-    code = {1: 0, 2: 1, 5: 2}[mant]                          # 5 V/div -> 2 (vendor trace)
-    group = 0 if v >= 1 else (1 if v >= 0.1 else 2)
-    # Calibration table: 9 slots per channel; slot 2 = 5 V/div is verified,
-    # the group*3+code layout for the other ranges is UNVERIFIED.
-    return code, group == 2, group >= 1, group * 3 + code
+    i = VDIVS.index(v)
+    return (0, 2, 3)[i % 3], i < 6, i < 3, i
 
 
 def downsampler_for(sample_rate):
@@ -143,13 +146,16 @@ class DSO2250:
         src = {"ch1": 2, "ch2": 3, "ext": 0}[s["source"]]
         slope = 0 if s["slope"] == "rising" else 1
         n = s["downsampler"]
-        rate_bits = 0x01 | (0x02 if n > 1 else 0)
-        rate_val = (0x10001 - n) & 0xFFFF if n > 1 else 0    # UNVERIFIED for n > 1
-        pos = int(round(s["pretrigger"] * RECORD))
+        # From the vendor DLL's timebase table: byte 2 = 0x03 for 100 MS/s,
+        # 0x02 plus divider word 0x10001 - n for 100 MS/s / n (n >= 2).
+        rate_bits = 0x02 if n > 1 else 0x03
+        rate_val = (0x10001 - n) & 0xFFFF if n > 1 else 0
+        # Checked on hardware: this value is the number of samples AFTER the trigger.
+        pos = int(round((1 - s["pretrigger"]) * RECORD))
         pre, post = 0x7FFFE - RECORD + pos, 0x7FFFE - pos
         arming = [
             [0x0C, 0x0F, src | slope << 2, 0, 2, 0, 0, 0],   # trigger source/slope
-            [0x0B, 0x0F, 0, 0],                              # channels (both, as vendor)
+            [0x0B, 0x0F, 2, 0],                              # channels: 2 = CH1 + CH2 (0 = CH1 only)
             [0x0D, 0x0F, 1, 0],                              # record length 10240
             [0x0E, 0x00, rate_bits, 0, rate_val & 0xFF, rate_val >> 8, 0, 0],
             [0x0F, 0x00, *pre.to_bytes(3, "little"), 0, *post.to_bytes(3, "little"), 0, 0, 0],

@@ -44,9 +44,11 @@ class TestProtocol(unittest.TestCase):
         self.assertEqual(scope.split_channels(raw, 1), ([11, 12, 10], [21, 22, 20]))
 
     def test_gain(self):
-        self.assertEqual(scope.gain_settings(5), (2, False, False, 2))   # vendor trace
-        self.assertEqual(scope.gain_settings(0.5), (2, False, True, 5))
-        self.assertEqual(scope.gain_settings(0.01), (0, True, True, 6))
+        # vendor DLL: gain code (0, 2, 3) per 1-2-5 step; relay A below 1 V/div, B below 100 mV/div
+        self.assertEqual(scope.gain_settings(5), (3, False, False, 8))
+        self.assertEqual(scope.gain_settings(1), (0, False, False, 6))
+        self.assertEqual(scope.gain_settings(0.5), (3, True, False, 5))
+        self.assertEqual(scope.gain_settings(0.01), (0, True, True, 0))
 
     def test_downsampler(self):
         self.assertEqual(scope.downsampler_for(1e9), (1, 100e6))
