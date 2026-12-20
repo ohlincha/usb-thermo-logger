@@ -98,8 +98,8 @@ The scope's USB chip (a Cypress FX2) needs firmware at every plug-in. We wrote o
 (`dso2250/FIRMWARE-SPEC.md`) without vendor code; `capture` loads it by default. Its built image
 `dso2250/firmware/dso2250_fw.hex` is in the repository; to rebuild it: `sudo apt install sdcc`, then `make` in
 `dso2250/firmware/`. The firmware lives in the scope's RAM only, so unplugging the scope always returns it to
-its factory state; the calibration EEPROM is only read, never written. Not yet tested on the scope itself (the tests above
-used Hantek's firmware).
+its factory state; the calibration EEPROM is only read, never written. Tested on the scope on 20 December 2026: the
+1 kHz calibration square captured on both channels at 2 MS/s and 100 MS/s, triggering on CH1.
 
 Hantek's own firmware still works as a fallback (`--hantek`). It is not ours to distribute: extract it once
 from your own copy of the Windows driver (`Dso2250x861.sys`, `DSO2250AMD641.sys` or `DSO2250IA641.sys`, in
