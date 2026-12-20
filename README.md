@@ -83,6 +83,32 @@ big-endian values from byte 2:
 - **TH1000iso (V1.5):** bytes 2–3 = internal temperature × 256; bytes 4–5 and 6–7 = the two thermocouple
   inputs, `0f ff` without a probe. The probe scale is not confirmed yet; readings with a probe are welcome.
 
+## Hantek DSO-2250 oscilloscope (command line, early)
+
+`dso2250/` captures both channels of a Hantek DSO-2250 USB oscilloscope and saves a CSV (time, volts and raw
+ADC counts per channel, settings in `#` header lines) and a PNG plot. It needs Python 3, libusb-1.0 (present
+on every Linux desktop) and, for the PNG, matplotlib. **Not tested on hardware yet**; the command bytes follow
+the reverse-engineered protocol (vendor traces recorded by the malikalhack/Oscilloscope project and
+OpenHantek's protocol notes). Settings whose effect is not confirmed are marked UNVERIFIED in `scope.py`
+(sample rates below the maximum, calibration slots other than 5 V/div, the trigger-point alignment).
+
+The scope needs Hantek's firmware at every plug-in. It is not ours to distribute: extract it once from your own
+copy of the Windows driver (`Dso2250x861.sys`, `DSO2250AMD641.sys` or `DSO2250IA641.sys`, in Hantek's
+`DSO2250_Software.zip`), which writes `~/.config/usb-thermo-logger/dso2250_firmware.hex`:
+
+```
+python3 -m dso2250 extract /path/to/Driver/Dso2250x861.sys
+sudo cp 70-usb-thermo-logger.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules   # then replug
+python3 -m dso2250 capture -t 20us -v 5                 # loads the firmware, captures, writes dso2250-<time>.csv/.png
+python3 -m dso2250 zero -v 5                            # probes grounded: stores the 0 V level for this range
+python3 -m dso2250 capture --simulate -t 200us          # offline: simulated RS-232 byte
+```
+
+Run from this folder. Options: `--vdiv2`, `--probe 10`, `--coupling ac`, `--trigger ch1|ch2|ext`,
+`--slope rising|falling`, `--level` (V), `--pretrigger` (fraction), `--rate 10M` instead of `-t`,
+`--normal` (fail instead of forcing a capture when nothing triggers). A record is 10240 samples per channel;
+the maximum rate is taken as 100 MS/s per channel with both channels on.
+
 ## Building
 
 Pushing a tag `vX.Y.Z` makes GitHub Actions build the installers (`.github/workflows/build.yml`);

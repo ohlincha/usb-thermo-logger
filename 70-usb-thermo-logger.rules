@@ -1,3 +1,6 @@
 # USB Thermo Logger (TEMPer-compatible sensors, 0c45:740x): the user logged in at the computer gets access
 # (uaccess); members of the plugdev group too, e.g. over SSH.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="740[0-9a-f]", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# Hantek DSO-2250 oscilloscope: 04b4:2250 before the firmware upload, 04b5:2250 after it.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="04b4", ATTRS{idProduct}=="2250", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="04b5", ATTRS{idProduct}=="2250", MODE="0660", GROUP="plugdev", TAG+="uaccess"
